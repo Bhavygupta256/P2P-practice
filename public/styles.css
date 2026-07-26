@@ -1,0 +1,19 @@
+.camera{
+    width: 400px;
+    height: 400px;
+    border: 3px solid rgb(49, 193, 226);
+    background-color: #050505;
+}
+
+.remote{
+    width: 400px;
+    height: 400px;
+    border: 3px solid rgb(49, 193, 226);
+    background-color: #050505;
+}
+
+.flex{
+    display: flex;
+    flex-direction: row;    
+}
+
