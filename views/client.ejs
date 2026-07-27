@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <div display="flex" flex-directio="row">
+        <video class="local" autoplay playsinline muted width="400px" height="500px"></video>
+        <video class="remote" autoplay playsinline width="400px" height="500px"></video>
+    </div>
+    <!-- <button width="25px" height="15px" background-color="black" color="white"></button> -->
+    <h1>Other users</h1>
+    <div class="users"></div>
+    <!-- io setup -->
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module">
+        const socket = io();
+        const users = document.querySelector('div.users');
+        const localVideo = document.querySelector('video.local');
+        const remoteVideo = document.querySelector('video.remote');
+
+        const sendMyId = () => {
+            if (socket.id) {
+                socket.emit("send_id", socket.id);
+                console.log("send-id", socket.id);
+            }
+        };
+
+        socket.on("connect", sendMyId);
+        if (socket.connected) {
+            sendMyId();
+        }
+
+        let pc = null;
+        let offer = null;
+        let targetPeerId = null;
+
+        socket.on("recv_id", id => {
+            console.log("received id", id);
+            if (!id || id === socket.id) return;
+
+            const existing = Array.from(users.children).some(btn => btn.textContent === id);
+            if (existing) return;
+
+            const btn = document.createElement('button');
+            btn.className = "call";
+            btn.textContent = id;
+            users.appendChild(btn);
+
+            btn.addEventListener('click', async () => {
+                targetPeerId = btn.textContent;
+                if (!pc) {
+                    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+                    pc.onicecandidate = ({ candidate }) => {
+                        if (candidate && targetPeerId) {
+                            console.log("sending candidate to server");
+                            socket.emit("send_candidate", { id: targetPeerId, candidate });
+                        }
+                    };
+                    pc.ontrack = event => {
+                        if (remoteVideo.srcObject) return;
+                        remoteVideo.srcObject = event.streams[0];
+                        remoteVideo.play().catch(console.error);
+                        console.log("remote track received");
+                    };
+                    if (localStream) {
+                        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+                    }
+                }
+
+                offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+                console.log("sending offer");
+                socket.emit("send_offer", { id: targetPeerId, offer });
+            });
+        });
+
+        let localStream;
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+            localVideo.srcObject = localStream;
+            localVideo.play().catch(console.error);
+        } catch (err) {
+            console.log("can't access camera, pls check that.");
+        }
+
+        const config = {
+            iceServers: [{
+                urls: 'stun:stun.l.google.com:19302'
+            }]
+        };
+
+        if (!pc) {
+            pc = new RTCPeerConnection(config);
+            pc.onicecandidate = ({ candidate }) => {
+                if (candidate && targetPeerId) {
+                    console.log("sending candidate to server");
+                    socket.emit("send_candidate", { id: targetPeerId, candidate });
+                }
+            };
+            pc.ontrack = event => {
+                if (remoteVideo.srcObject) return;
+                remoteVideo.srcObject = event.streams[0];
+                remoteVideo.play().catch(console.error);
+                console.log("remote track received");
+            };
+
+            if (localStream) {
+                localStream.getTracks().forEach(track => {
+                    pc.addTrack(track, localStream);
+                });
+            }
+        }
+
+        socket.on("recv_candidate", async data => {
+            if (data.candidate) {
+                console.log("saving ice");
+                await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+            }
+        });
+
+        socket.on("recv_offer", async data => {
+            console.log("received offer");
+            targetPeerId = data.id;
+            await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+
+            console.log("send answer");
+            socket.emit("send_answer", { id: data.id, answer });
+        });
+
+        socket.on("recv_answer", async answer => {
+            await pc.setRemoteDescription(new RTCSessionDescription(answer));
+        });
+    </script>
+</body>
+</html>
