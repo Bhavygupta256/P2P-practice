@@ -6,9 +6,12 @@ const {Server} = require('socket.io');
 const io = new Server(server);
 const connectedUsers = new Map();
 
-server.listen(3000, () => {
-    console.log("listening on port 3000");
-})
+const PORT = process.env.PORT || 3000;
+
+server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Listening on port ${PORT}`);
+});
+
 
 app.set("view engine", "ejs");
 
